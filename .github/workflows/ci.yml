@@ -18,19 +18,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest now points at the macOS 26 image, which has been
-        # queuing test jobs for 15+ minutes before GitHub cancels them
-        # (no runner ever gets assigned). Use the macOS 15 Intel runner,
-        # whose capacity is separate from the macOS 15 ARM runner pool.
-        os: [ubuntu-latest, macos-15-intel]
-        ruby: ['3.2', '3.3', '3.4']
-        exclude:
+        # Linux coverage lives in this job because the Linux runner pool has
+        # ample capacity. macOS coverage runs in the test-macos job below.
+        os: [ubuntu-latest]
+        ruby: ['3.3', '3.4']
+        include:
+          # Keep Ruby 3.2 coverage on the supported Ubuntu 24.04 toolchain:
           # numo-narray, required by rover-df on Ruby 3.2, does not compile
           # with the GCC version on ubuntu-latest (Ubuntu 26.04).
-          - os: ubuntu-latest
-            ruby: '3.2'
-        include:
-          # Keep Ruby 3.2 coverage on the supported Ubuntu 24.04 toolchain.
           - os: ubuntu-24.04
             ruby: '3.2'
         # Note: Windows disabled due to numo-narray native extension compilation issues
@@ -58,6 +53,34 @@ jobs:
       with:
         files: ./coverage/.resultset.json
         fail_ci_if_error: false
+
+  test-macos:
+    # The macOS runner pool is capacity constrained. Requesting several
+    # macOS runners at once leaves the surplus jobs queued for 15 minutes
+    # without ever being assigned a runner, after which GitHub cancels them
+    # and the check fails (see the "cancelled" jobs of the 2026-12-14 run).
+    # Keeping macOS coverage in its own job and running it with
+    # max-parallel: 1 means only one macOS runner is requested at a time.
+    name: test (macos-15-intel, ${{ matrix.ruby }})
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        ruby: ['3.2', '3.3', '3.4']
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7.0.1
+
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: ${{ matrix.ruby }}
+        bundler-cache: true
+
+    - name: Run tests
+      run: bundle exec rspec
 
   lint:
     runs-on: ubuntu-latest
