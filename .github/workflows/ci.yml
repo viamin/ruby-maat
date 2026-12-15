@@ -7,7 +7,10 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # macOS runners are deliberately serialized below. Cancelling an active
+  # workflow leaves its queued macOS check cancelled, rather than allowing it
+  # to receive a runner and report its result.
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -18,19 +21,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest now points at the macOS 26 image, which has been
-        # queuing test jobs for 15+ minutes before GitHub cancels them
-        # (no runner ever gets assigned). Use the macOS 15 Intel runner,
-        # whose capacity is separate from the macOS 15 ARM runner pool.
-        os: [ubuntu-latest, macos-15-intel]
-        ruby: ['3.2', '3.3', '3.4']
-        exclude:
+        # Linux coverage lives in this job because the Linux runner pool has
+        # ample capacity. macOS coverage runs in the test-macos job below,
+        # which requests the scarce macOS runners one at a time.
+        os: [ubuntu-latest]
+        ruby: ['3.3', '3.4']
+        include:
+          # Keep Ruby 3.2 coverage on the supported Ubuntu 24.04 toolchain:
           # numo-narray, required by rover-df on Ruby 3.2, does not compile
           # with the GCC version on ubuntu-latest (Ubuntu 26.04).
-          - os: ubuntu-latest
-            ruby: '3.2'
-        include:
-          # Keep Ruby 3.2 coverage on the supported Ubuntu 24.04 toolchain.
           - os: ubuntu-24.04
             ruby: '3.2'
         # Note: Windows disabled due to numo-narray native extension compilation issues
@@ -58,6 +57,40 @@ jobs:
       with:
         files: ./coverage/.resultset.json
         fail_ci_if_error: false
+
+  test-macos:
+    # The macOS runner pool is capacity constrained. A job that cannot be
+    # assigned a runner stays queued until GitHub cancels it, which surfaces
+    # as a cancelled check instead of a test failure. Requesting one macOS
+    # runner per Ruby version at the same time starved the surplus jobs, so
+    # macOS coverage lives in its own job with max-parallel: 1 and only one
+    # macOS runner is requested at a time.
+    #
+    # The job name keeps the check names of the former matrix identical, so
+    # required status checks keep matching.
+    name: test (macos-15-intel, ${{ matrix.ruby }})
+    runs-on: macos-15-intel
+    # Bound the runtime so a stuck job cannot hold a scarce macOS runner and
+    # block the remaining matrix jobs.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        ruby: ['3.2', '3.3', '3.4']
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7.0.1
+
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: ${{ matrix.ruby }}
+        bundler-cache: true
+
+    - name: Run tests
+      run: bundle exec rspec
 
   lint:
     runs-on: ubuntu-latest
