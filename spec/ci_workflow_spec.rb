@@ -6,6 +6,7 @@ require "yaml"
 #
 # * every supported Ruby version is tested on Linux and on macOS,
 # * the scarce macOS runners are requested one at a time,
+# * active workflow runs are not cancelled while their macOS check is queued,
 # * the check names of the former single matrix job are preserved, so
 #   required status checks keep matching.
 RSpec.describe "CI workflow", type: :feature do
@@ -58,5 +59,9 @@ RSpec.describe "CI workflow", type: :feature do
   it "requests macOS runners from a single job" do
     macos_jobs = jobs.select { |_name, job| job.fetch("runs-on").to_s.include?("macos") }
     expect(macos_jobs.keys).to eq(["test-macos"])
+  end
+
+  it "allows queued macOS checks in active workflow runs to finish" do
+    expect(YAML.safe_load_file(workflow_path, aliases: true).dig("concurrency", "cancel-in-progress")).to be(false)
   end
 end

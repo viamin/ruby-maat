@@ -7,7 +7,10 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # macOS runners are deliberately serialized below. Cancelling an active
+  # workflow leaves its queued macOS check cancelled, rather than allowing it
+  # to receive a runner and report its result.
+  cancel-in-progress: false
 
 permissions:
   contents: read
